@@ -268,6 +268,16 @@ $ maturin develop
 $ LD_LIBRARY_PATH=${PYENV_ROOT}/versions/3.10.8/lib cargo test
 ```
 
+On Linux, if the test binary cannot find `libpython3.x.so` with a uv-managed
+Python, use the base interpreter's library directory instead of the pyenv path.
+Activate your virtual environment first. This keeps any existing search paths
+and changes `LD_LIBRARY_PATH` only for the test command:
+
+```bash
+$ source .venv/bin/activate
+$ LD_LIBRARY_PATH="$(python -c 'import sys; print(f"{sys.base_prefix}/lib")')${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" cargo test
+```
+
 ### Benchmarks
 
 ```bash
