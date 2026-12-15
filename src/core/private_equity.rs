@@ -130,7 +130,7 @@ pub fn m_pme_2(
 
     let mut cf = combine_amounts(contributions, &d_adj);
     if let Some(last) = cf.last_mut() {
-        *last = *nav_pme.last().unwrap();
+        *last += *nav_pme.last().unwrap();
     };
 
     super::irr(&cf, None)
@@ -188,7 +188,7 @@ pub fn pme_plus(amounts: &[f64], index: &[f64], nav: f64) -> Result<f64> {
     let mut cf = pme_plus_flows(amounts, index, nav)?;
 
     if let Some(last) = cf.last_mut() {
-        *last = nav
+        *last += nav
     };
 
     super::irr(&cf, None)
@@ -205,7 +205,7 @@ pub fn pme_plus_2(
     let mut cf = combine_amounts(contributions, &scaled_distributions);
 
     if let Some(last) = cf.last_mut() {
-        *last = nav
+        *last += nav
     };
 
     super::irr(&cf, None)
@@ -230,7 +230,7 @@ pub fn ln_pme(amounts: &[f64], index: &[f64]) -> Result<f64> {
     let pme_nav = ln_pme_nav(amounts, index)?;
     let mut cf = amounts.to_owned();
     if let Some(last) = cf.last_mut() {
-        *last = pme_nav
+        *last += pme_nav
     };
     super::irr(&cf, None)
 }
@@ -240,7 +240,7 @@ pub fn ln_pme_2(contributions: &[f64], distributions: &[f64], index: &[f64]) -> 
     let mut amounts = combine_amounts(contributions, distributions);
     let pme_nav = ln_pme_nav(&amounts, index)?;
     if let Some(last) = amounts.last_mut() {
-        *last = pme_nav
+        *last += pme_nav
     };
     super::irr(&amounts, None)
 }
@@ -485,5 +485,51 @@ mod tests {
 
         let result = direct_alpha_2(contributions, distributions, index, nav).unwrap();
         assert_approx_eq!(result, 0.028, 1e-3);
+    }
+
+    #[rstest]
+    // control: nothing falls on the last date, so the terminal flow is just the NAV
+    #[case(&[-100., 10., 0.], 110.)]
+    // a distribution on the last date must not be dropped from the PME flows
+    #[case(&[-100., 10., 40.], 70.)]
+    // a contribution on the last date must not be dropped either
+    #[case(&[-100., 10., -10.], 120.)]
+    fn test_pme_last_date_flow(#[case] amounts: &[f64], #[case] nav: f64) {
+        // The fund tracks the index exactly, so each method returns the index return, 10%.
+        // The terminal flow is the last amount plus the NAV, e.g. 40 + 70 = 110.
+        let index = &[100., 110., 121.];
+        let navs = &[100., 100., nav];
+        let (contributions, distributions) = split_amounts(amounts);
+
+        let result = ln_pme(amounts, index).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+        let result = ln_pme_2(&contributions, &distributions, index).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+
+        let result = pme_plus(amounts, index, nav).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+        let result = pme_plus_2(&contributions, &distributions, index, nav).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+
+        let result = m_pme(amounts, index, navs).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+        let result = m_pme_2(&contributions, &distributions, index, navs).unwrap();
+        assert_approx_eq!(result, 0.1, 1e-4);
+    }
+
+    #[rstest]
+    fn test_ln_pme_last_distribution_vs_nav() {
+        // 20 held as NAV or paid out on the last date: LN-PME recomputes the NAV from all
+        // flows, so both inputs must give the same result
+        let index = &[100., 105., 115., 110., 120.];
+        let held = &[-100., -50., 60., 100., 0.];
+        let paid = &[-100., -50., 60., 100., 20.];
+        let (held_c, held_d) = split_amounts(held);
+        let (paid_c, paid_d) = split_amounts(paid);
+
+        let expected = ln_pme(held, index).unwrap();
+        assert_approx_eq!(ln_pme(paid, index).unwrap(), expected, 1e-4);
+        assert_approx_eq!(ln_pme_2(&held_c, &held_d, index).unwrap(), expected, 1e-4);
+        assert_approx_eq!(ln_pme_2(&paid_c, &paid_d, index).unwrap(), expected, 1e-4);
     }
 }
